@@ -2,4 +2,82 @@
 
 # megakey
 
-Created in [T3 Code](https://t3.codes).
+The Hyper key for [Omarchy](https://omarchy.org): hold Caps Lock and it's `Super + Ctrl + Alt + Shift` at once. You get a fifth modifier plane that no app and almost no Omarchy hotkey uses, free for your own shortcuts. It's the [Hyperkey](https://hyperkey.app) idea, done the Omarchy way.
+
+- **Hold Caps Lock** for `Super + Ctrl + Alt + Shift`.
+- **Tap Caps Lock** on its own for Escape.
+- **Shift + Caps Lock** stays Omarchy's compose key, so emoji and completions keep working.
+
+It's built from parts Omarchy already has, so no daemon runs and nothing needs root. An XKB option makes Caps Lock hold all four modifiers inside the compositor, the same way Omarchy's own `omarchy:shift_caps_compose` works. A Hyprland toggle file adds that option to your `kb_options` and times the tap.
+
+## Install
+
+Needs Omarchy 4 (Hyprland's Lua config).
+
+```bash
+git clone <this repo> ~/.local/src/megakey
+cd ~/.local/src/megakey
+./install
+```
+
+This puts four files in your home directory and turns the Hyper key on. Nothing else on the system changes:
+
+| File | What it is |
+| --- | --- |
+| `~/.config/xkb/rules/evdev` | Omarchy's XKB rules plus the `omarchy:caps_hyper` option |
+| `~/.config/xkb/symbols/omarchy-hyperkey` | What Caps Lock does as the Hyper key |
+| `~/.local/share/megakey/hypr/hyperkey.lua` | The Hyprland toggle file |
+| `~/.local/bin/omarchy-toggle-hyperkey` | Turns it on and off |
+
+To install without turning it on, run `./install --no-enable`. To remove everything again, run `./uninstall`.
+
+## Use
+
+```bash
+omarchy-toggle-hyperkey          # toggle
+omarchy-toggle-hyperkey on
+omarchy-toggle-hyperkey off      # Caps Lock is Caps Lock again
+```
+
+Add your own hotkeys under _Setup > Keyboard > Keybindings_ (`~/.config/hypr/bindings.lua`):
+
+```lua
+o.bind("SUPER + CTRL + ALT + SHIFT + B", "Browser", "omarchy-launch-browser")
+o.bind("SUPER + CTRL + ALT + SHIFT + O", "Obsidian", o.launch_sole("obsidian", "obsidian"))
+```
+
+Omarchy itself only puts one hotkey on this plane: `Super + Shift + Ctrl + Alt + C`, screen recording without audio.
+
+To keep a tap from sending Escape, set this near the top of `~/.config/hypr/hyprland.lua`:
+
+```lua
+omarchy_hyperkey_escape = false
+```
+
+## How it works
+
+- **XKB** (`share/xkb`): Caps Lock gets the keysym `Hyper_L` and the action `SetMods(Shift+Control+Mod1+Mod4)` on its first level, so the compositor and every app see all four modifiers while it's held. On the Shift level it is `Multi_key` with no action, which keeps `Shift + Caps Lock` as compose without ever locking Caps.
+- **Hyprland** (`share/hypr/hyperkey.lua`): Omarchy loads every file in `~/.local/state/omarchy/toggles/hypr/` after your own config. The toggle file reads the `kb_options` in effect, yours included, and appends `omarchy:caps_hyper`. It also watches `input.keyboard.key`. If Caps Lock is pressed with nothing else held and let go within 300 ms, with no other key in between, it sends Escape to the focused window or panel.
+
+## Upstream
+
+`upstream/` holds the same feature as a patch for [basecamp/omarchy](https://github.com/basecamp/omarchy), written to the repo's conventions:
+
+- the `caps_hyper` section in `etc/xkb/symbols/omarchy`
+- the `omarchy toggle hyperkey` command
+- _Setup > Keyboard > Hyper Key On/Off_ in the menu
+- `HYPER` as shorthand in `o.bind("HYPER + T", ...)`
+- docs in the manual
+- `test/shell.d/hyperkey-test.sh`
+
+Apply it to a checkout of the `quattro` branch with `git am upstream/*.patch`. Once Omarchy ships the Hyper key, run `./uninstall` and use `omarchy toggle hyperkey` instead.
+
+## Tests
+
+On an Omarchy 4 machine:
+
+```bash
+./test/megakey-test.sh
+```
+
+The tests compile real keymaps with libxkbcommon and check which modifiers Caps Lock holds. They also run the toggle file's tap timing against recorded key events and install into a scratch home.

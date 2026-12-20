@@ -1,0 +1,567 @@
+From 862421a3218818cda8eb15e4a6fd988bdc115a8a Mon Sep 17 00:00:00 2001
+From: Oliver Wiemers <oliver.wiemers@gmail.com>
+Date: Sun, 20 Dec 2026 17:19:04 +0100
+Subject: [PATCH] Add a Hyper key: Caps Lock held as Super + Ctrl + Alt + Shift
+
+omarchy toggle hyperkey (or Setup > Keyboard > Hyper Key On) adds the
+omarchy:caps_hyper XKB option to whatever kb_options are in effect. Held,
+Caps Lock is all four modifiers at once, the plane Omarchy leaves free for
+personal hotkeys, which bindings can now name as HYPER. Tapped alone, it
+sends Escape. Shift + Caps Lock stays the compose key.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ bin/omarchy-toggle-hyperkey          |  28 +++
+ default/hypr/helpers.lua             |  14 +-
+ default/hypr/toggles/hyperkey.lua    |  73 ++++++++
+ default/i18n/en/cli.json             |   3 +
+ default/i18n/en/menu.json            |   6 +
+ default/omarchy/omarchy-menu.jsonc   |   2 +
+ etc/xkb/rules/evdev                  |   3 +-
+ etc/xkb/symbols/omarchy              |  13 ++
+ manual/10-hotkeys.md                 |   2 +
+ manual/35-keyboard-mouse-trackpad.md |  11 ++
+ test/shell.d/hyperkey-test.sh        | 268 +++++++++++++++++++++++++++
+ 11 files changed, 420 insertions(+), 3 deletions(-)
+ create mode 100755 bin/omarchy-toggle-hyperkey
+ create mode 100644 default/hypr/toggles/hyperkey.lua
+ create mode 100755 test/shell.d/hyperkey-test.sh
+
+diff --git a/bin/omarchy-toggle-hyperkey b/bin/omarchy-toggle-hyperkey
+new file mode 100755
+index 0000000..c876868
+--- /dev/null
++++ b/bin/omarchy-toggle-hyperkey
+@@ -0,0 +1,28 @@
++#!/bin/bash
++
++# omarchy:summary=Turn Caps Lock into the Hyper key: Super + Ctrl + Alt + Shift when held, Escape when tapped
++# omarchy:args=[toggle|on|off]
++# omarchy:examples=omarchy toggle hyperkey | omarchy toggle hyperkey on | omarchy toggle hyperkey off
++
++case ${1:-toggle} in
++toggle)
++  if omarchy-toggle-enabled hypr/hyperkey.lua; then
++    hyperkey=off
++  else
++    hyperkey=on
++  fi
++  ;;
++on | off) hyperkey=$1 ;;
++*)
++  echo "Usage: omarchy-toggle-hyperkey [toggle|on|off]" >&2
++  exit 1
++  ;;
++esac
++
++omarchy-hyprland-toggle hyperkey "$hyperkey"
++
++if [[ $hyperkey == "on" ]]; then
++  omarchy-notification-send -g 󰘲 "$(omarchy-i18n input.hyperkeyEnabled)" "$(omarchy-i18n input.hyperkeyEnabledBody)"
++else
++  omarchy-notification-send -g 󰘲 "$(omarchy-i18n input.hyperkeyDisabled)"
++fi
+diff --git a/default/hypr/helpers.lua b/default/hypr/helpers.lua
+index 8413584..575383b 100644
+--- a/default/hypr/helpers.lua
++++ b/default/hypr/helpers.lua
+@@ -178,6 +178,16 @@ function o.region()
+   return region
+ end
+ 
++-- HYPER stands for all four modifiers, which Caps Lock holds at once as the
++-- Hyper key (omarchy-toggle-hyperkey): o.bind("HYPER + T", ...).
++local function expand_hyper(keys)
++  if type(keys) ~= "string" then
++    return keys
++  end
++
++  return (keys:gsub("%f[%w_]HYPER%f[^%w_]", "SUPER + CTRL + ALT + SHIFT"))
++end
++
+ function o.bind(keys, description, dispatcher, options)
+   local opts = options or {}
+ 
+@@ -191,11 +201,11 @@ function o.bind(keys, description, dispatcher, options)
+     dispatcher = hl.dsp.exec_cmd(dispatcher)
+   end
+ 
+-  hl.bind(keys, dispatcher, opts)
++  hl.bind(expand_hyper(keys), dispatcher, opts)
+ end
+ 
+ function o.rebind(keys, description, dispatcher, options)
+-  hl.unbind(keys)
++  hl.unbind(expand_hyper(keys))
+   o.bind(keys, description, dispatcher, options)
+ end
+ 
+diff --git a/default/hypr/toggles/hyperkey.lua b/default/hypr/toggles/hyperkey.lua
+new file mode 100644
+index 0000000..30263b3
+--- /dev/null
++++ b/default/hypr/toggles/hyperkey.lua
+@@ -0,0 +1,73 @@
++-- The Hyper key (omarchy-toggle-hyperkey). Caps Lock held is Super + Ctrl + Alt +
++-- Shift at once, a plane left free for your own hotkeys (o.bind("HYPER + T", ...)).
++-- Tapped on its own, it's Escape. Shift + Caps Lock stays the compose key.
++--
++-- Toggles load after ~/.config/hypr/input.lua, so the option joins whatever
++-- kb_options are set there, and coming last, it wins over any other option that
++-- remaps Caps Lock.
++local kb_options = hl.get_config("input.kb_options") or ""
++
++if not ("," .. kb_options .. ","):find(",omarchy:caps_hyper,", 1, true) then
++  hl.config({
++    input = {
++      kb_options = kb_options == "" and "omarchy:caps_hyper" or kb_options .. ",omarchy:caps_hyper",
++    },
++  })
++end
++
++-- XKB has no tap, so the tap is timed here: Caps Lock pressed with nothing else
++-- held, let go within tap_ms, with no other key pressed in between. Set
++-- omarchy_hyperkey_escape = false near the top of ~/.config/hypr/hyprland.lua to
++-- have a tap do nothing.
++if _G.omarchy_hyperkey_escape ~= false then
++  local caps_lock = 66 -- XKB keycodes are evdev codes plus 8
++  local tap_ms = 300
++  -- A key whose release was never seen, say across a VT switch, stops counting
++  -- as held after this long, so it can't keep every tap from being one.
++  local stale_ms = 10000
++
++  local held = {}
++  local caps_down_at = nil
++
++  local function anything_held(now)
++    for keycode, since in pairs(held) do
++      local age = now - since
++      if age >= 0 and age < stale_ms then
++        return true
++      end
++      held[keycode] = nil
++    end
++    return false
++  end
++
++  -- Same down/up split as the clipboard shortcuts in bindings/clipboard.lua, and
++  -- like them it reaches focused layer-shell surfaces such as Omarchy's menu.
++  local function send_escape()
++    hl.dispatch(hl.dsp.send_key_state({ mods = "", key = "Escape", state = "down" }))
++
++    hl.timer(function()
++      hl.dispatch(hl.dsp.send_key_state({ mods = "", key = "Escape", state = "up" }))
++    end, { timeout = 50, type = "oneshot" })
++  end
++
++  hl.on("input.keyboard.key", function(keycode, time_ms, state)
++    if state == 1 then
++      if keycode == caps_lock then
++        caps_down_at = not anything_held(time_ms) and time_ms or nil
++      else
++        caps_down_at = nil
++        held[keycode] = time_ms
++      end
++    elseif state == 0 then
++      if keycode == caps_lock then
++        local tapped = caps_down_at and time_ms - caps_down_at < tap_ms
++        caps_down_at = nil
++        if tapped then
++          send_escape()
++        end
++      else
++        held[keycode] = nil
++      end
++    end
++  end)
++end
+diff --git a/default/i18n/en/cli.json b/default/i18n/en/cli.json
+index ceda77a..fd1fb2c 100644
+--- a/default/i18n/en/cli.json
++++ b/default/i18n/en/cli.json
+@@ -211,6 +211,9 @@
+   "input.keyboardLayoutRequired": "Select at least one keyboard layout",
+   "input.keyboardLayoutOverride": "Your personal keyboard layout override takes precedence over this selection",
+   "input.installEngineToUse": "Install %1 to use %2",
++  "input.hyperkeyDisabled": "Caps Lock is Caps Lock again",
++  "input.hyperkeyEnabled": "Caps Lock is the Hyper key",
++  "input.hyperkeyEnabledBody": "Hold it for Super + Ctrl + Alt + Shift, tap it for Escape. Shift + Caps Lock still composes.",
+   "input.touchpadDisabled": "Touchpad disabled",
+   "input.touchpadEnabled": "Touchpad enabled",
+   "input.touchscreenDisabled": "Touchscreen disabled",
+diff --git a/default/i18n/en/menu.json b/default/i18n/en/menu.json
+index 678bbe1..3323e9d 100644
+--- a/default/i18n/en/menu.json
++++ b/default/i18n/en/menu.json
+@@ -493,6 +493,12 @@
+   "setup.keyboard.input-methods": {
+     "label": "Input Methods"
+   },
++  "setup.keyboard.hyperkey-on": {
++    "label": "Hyper Key On"
++  },
++  "setup.keyboard.hyperkey-off": {
++    "label": "Hyper Key Off"
++  },
+   "setup.input": {
+     "label": "Input"
+   },
+diff --git a/default/omarchy/omarchy-menu.jsonc b/default/omarchy/omarchy-menu.jsonc
+index f6b39e0..8968c1e 100644
+--- a/default/omarchy/omarchy-menu.jsonc
++++ b/default/omarchy/omarchy-menu.jsonc
+@@ -258,6 +258,8 @@
+   "setup.keyboard.keybindings": {"icon":"","label":"Keybindings","when":"[[ -f ~/.config/hypr/bindings.lua ]]","action":"omarchy-launch-editor \"$HOME/.config/hypr/bindings.lua\""},
+   "setup.keyboard.inputs": {"icon":"","label":"Keyboard Inputs","action":"omarchy-setup-keyboard"},
+   "setup.keyboard.input-methods": {"icon":"","label":"Input Methods","action":"omarchy-setup-input"},
++  "setup.keyboard.hyperkey-on": {"icon":"󰘲","label":"Hyper Key On","when":"[[ ! -f ~/.local/state/omarchy/toggles/hypr/hyperkey.lua ]]","action":"omarchy-toggle-hyperkey on"},
++  "setup.keyboard.hyperkey-off": {"icon":"󰘲","label":"Hyper Key Off","when":"[[ -f ~/.local/state/omarchy/toggles/hypr/hyperkey.lua ]]","action":"omarchy-toggle-hyperkey off"},
+   "setup.input": {"icon":"","label":"Input","when":"[[ -f ~/.config/hypr/input.lua ]]","action":"omarchy-launch-editor \"$HOME/.config/hypr/input.lua\""},
+   "setup.region": {"icon":"󰇧","label":"Region"},
+   "setup.region.language": {"icon":"","label":"Language","provider":"languages"},
+diff --git a/etc/xkb/rules/evdev b/etc/xkb/rules/evdev
+index 1e94f26..82f881a 100644
+--- a/etc/xkb/rules/evdev
++++ b/etc/xkb/rules/evdev
+@@ -1,6 +1,7 @@
+-// Omarchy's own XKB option. libxkbcommon reads /etc/xkb before the system
++// Omarchy's own XKB options. libxkbcommon reads /etc/xkb before the system
+ // rules, which supply everything else.
+ ! include %S/evdev
+ 
+ ! option = symbols
+   omarchy:shift_caps_compose = +omarchy(shift_caps_compose)
++  omarchy:caps_hyper = +omarchy(caps_hyper)
+diff --git a/etc/xkb/symbols/omarchy b/etc/xkb/symbols/omarchy
+index c127da4..3ef892b 100644
+--- a/etc/xkb/symbols/omarchy
++++ b/etc/xkb/symbols/omarchy
+@@ -9,3 +9,16 @@ xkb_symbols "shift_caps_compose" {
+     actions[Group1] = [ LockMods(modifiers = Lock), NoAction() ]
+   };
+ };
++
++// Caps Lock is the Hyper key: held, it is Super + Ctrl + Alt + Shift at once.
++// Shift + Caps Lock stays the Compose key, as in shift_caps_compose. Caps Lock
++// itself goes away; turning the Hyper key off brings it back. The keysym is
++// Hyper_L so apps take the key for a modifier and type nothing for it.
++partial modifier_keys
++xkb_symbols "caps_hyper" {
++  key <CAPS> {
++    type[Group1] = "TWO_LEVEL",
++    symbols[Group1] = [ Hyper_L, Multi_key ],
++    actions[Group1] = [ SetMods(modifiers = Shift+Control+Mod1+Mod4), NoAction() ]
++  };
++};
+diff --git a/manual/10-hotkeys.md b/manual/10-hotkeys.md
+index 07ed769..01d8ef5 100644
+--- a/manual/10-hotkeys.md
++++ b/manual/10-hotkeys.md
+@@ -15,6 +15,8 @@ Every hotkey sits on a plane, set by its modifiers, and each plane has one job.
+ | `Super + Ctrl + key` | Panels and system menus | `Super + Ctrl + A` audio, `Super + Ctrl + N` network, `Super + Ctrl + C` capture menu |
+ | `Super + Ctrl + Alt + key` | Quick actions and notices | `Super + Ctrl + Alt + T` show time, `Super + Ctrl + Alt + B` battery, `Super + Ctrl + Alt + C` screenshot |
+ 
++`Super + Ctrl + Alt + Shift` is yours. Omarchy only puts screen recording without audio there (`Super + Shift + Ctrl + Alt + C`), and with the [Hyper key](35-keyboard-mouse-trackpad.md#the-hyper-key) on, Caps Lock holds all four in one key.
++
+ Adding `Alt` to a hotkey gives you a variant of the same thing, never something unrelated:
+ 
+ - `Super + Shift + B` opens the browser; `Super + Shift + Alt + B` opens a private window
+diff --git a/manual/35-keyboard-mouse-trackpad.md b/manual/35-keyboard-mouse-trackpad.md
+index 80c2be4..8339965 100644
+--- a/manual/35-keyboard-mouse-trackpad.md
++++ b/manual/35-keyboard-mouse-trackpad.md
+@@ -55,6 +55,17 @@ hl.config({
+ })
+ ```
+ 
++### The Hyper key
++
++Turn on _Setup > Keyboard > Hyper Key On_ in the Omarchy menu, or run `omarchy toggle hyperkey`, and Caps Lock becomes the Hyper key. Holding it is the same as holding `Super + Ctrl + Alt + Shift`, a combination Omarchy leaves to you: only `Hyper + C` is taken, for screen recording without audio, so the rest is free for your own hotkeys. Add them under _Setup > Keyboard > Keybindings_, where `HYPER` stands for all four modifiers:
++
++```lua
++o.bind("HYPER + B", "Browser", "omarchy-launch-browser")
++o.bind("HYPER + O", "Obsidian", o.launch_sole("obsidian", "obsidian"))
++```
++
++Tapping Caps Lock on its own sends Escape, and `Shift + CapsLock` stays the compose key. Caps Lock itself is gone while the Hyper key is on, so turn it off under _Setup > Keyboard > Hyper Key Off_ to get it back. To keep a tap from sending Escape, set `omarchy_hyperkey_escape = false` near the top of `~/.config/hypr/hyprland.lua`.
++
+ ### Using Alt as Super
+ 
+ On some keyboards, it's not convenient to use the Windows or Cmd key as Super. You can swap it with Alt using this change:
+diff --git a/test/shell.d/hyperkey-test.sh b/test/shell.d/hyperkey-test.sh
+new file mode 100755
+index 0000000..467290b
+--- /dev/null
++++ b/test/shell.d/hyperkey-test.sh
+@@ -0,0 +1,268 @@
++#!/bin/bash
++
++set -euo pipefail
++
++source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/base-test.sh"
++
++require_command lua
++require_command python3
++require_command xkbcli
++
++scratch="$(mktemp -d)"
++trap 'rm -rf "$scratch"' EXIT
++
++# The keymap Hyprland builds from Omarchy's XKB data, driven through
++# libxkbcommon itself: which modifiers Caps Lock holds, and what it types.
++xkb_check() {
++  OMARCHY_XKB="$ROOT/etc/xkb" python3 - "$@" <<'PY'
++import ctypes, os, sys
++
++layout, options, *keys = sys.argv[1:]
++xkb = ctypes.CDLL("libxkbcommon.so.0")
++xkb.xkb_context_new.restype = ctypes.c_void_p
++xkb.xkb_context_include_path_append.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
++xkb.xkb_context_include_path_append_default.argtypes = [ctypes.c_void_p]
++xkb.xkb_keymap_new_from_names.restype = ctypes.c_void_p
++xkb.xkb_keymap_new_from_names.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
++xkb.xkb_keymap_mod_get_index.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
++xkb.xkb_state_new.restype = ctypes.c_void_p
++xkb.xkb_state_new.argtypes = [ctypes.c_void_p]
++xkb.xkb_state_update_key.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int]
++xkb.xkb_state_serialize_mods.restype = ctypes.c_uint32
++xkb.xkb_state_serialize_mods.argtypes = [ctypes.c_void_p, ctypes.c_int]
++xkb.xkb_state_key_get_one_sym.restype = ctypes.c_uint32
++xkb.xkb_state_key_get_one_sym.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
++xkb.xkb_keysym_get_name.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t]
++
++class RuleNames(ctypes.Structure):
++  _fields_ = [(name, ctypes.c_char_p) for name in ("rules", "model", "layout", "variant", "options")]
++
++# No default includes and no XKB_DEFAULT_* names, so neither a user's ~/.config/xkb
++# nor the environment can change what is being tested.
++context = xkb.xkb_context_new(1 | 2)
++xkb.xkb_context_include_path_append(context, os.environ["OMARCHY_XKB"].encode())
++xkb.xkb_context_include_path_append_default(context)
++names = RuleNames(b"evdev", b"pc105", layout.encode(), b"", options.encode())
++keymap = xkb.xkb_keymap_new_from_names(context, ctypes.byref(names), 0)
++if not keymap:
++  sys.exit(f"keymap did not compile for {layout} with {options}")
++state = xkb.xkb_state_new(keymap)
++
++codes = {"caps": 66, "shift": 50, "t": 28}
++bits = {name: 1 << xkb.xkb_keymap_mod_get_index(keymap, name.encode()) for name in ("Shift", "Lock", "Control", "Mod1", "Mod4")}
++
++def held():
++  mask = xkb.xkb_state_serialize_mods(state, 1 << 3)
++  return "+".join(name for name, bit in bits.items() if mask & bit) or "none"
++
++def sym(key):
++  buffer = ctypes.create_string_buffer(64)
++  xkb.xkb_keysym_get_name(xkb.xkb_state_key_get_one_sym(state, codes[key]), buffer, 64)
++  return buffer.value.decode()
++
++# Each argument is +key (press) or -key (release); print what each step leaves.
++out = []
++for step in keys:
++  key = step[1:]
++  if step[0] == "+":
++    out.append(sym(key))
++  xkb.xkb_state_update_key(state, codes[key], 1 if step[0] == "+" else 0)
++  out.append(held())
++print(" ".join(out))
++PY
++}
++
++assert_xkb() {
++  local description="$1" expected="$2" actual
++  shift 2
++  actual=$(xkb_check "$@") || fail "$description" "$actual"
++  [[ $actual == "$expected" ]] || fail "$description" "expected: $expected"$'\n'"actual:   $actual"
++  pass "$description"
++}
++
++hyper="Shift+Control+Mod1+Mod4"
++
++assert_xkb "Caps Lock holds all four modifiers and lets go of them all" \
++  "Hyper_L $hyper none" us omarchy:caps_hyper +caps -caps
++assert_xkb "a key pressed with Caps Lock held carries the Hyper modifiers" \
++  "Hyper_L $hyper T $hyper $hyper none" us omarchy:caps_hyper +caps +t -t -caps
++assert_xkb "Shift + Caps Lock is still the compose key, without locking anything" \
++  "Shift_L Shift Multi_key Shift Shift none" us omarchy:caps_hyper +shift +caps -caps -shift
++assert_xkb "the Hyper key wins over the default compose option listed before it" \
++  "Hyper_L $hyper none" us omarchy:shift_caps_compose,omarchy:caps_hyper +caps -caps
++assert_xkb "the Hyper key works with a second, non-Latin layout" \
++  "Hyper_L $hyper none" us,ru omarchy:shift_caps_compose,grp:alts_toggle,omarchy:caps_hyper +caps -caps
++assert_xkb "without the option Caps Lock still locks" \
++  "Caps_Lock Lock Lock Caps_Lock Lock none" us omarchy:shift_caps_compose +caps -caps +caps -caps
++
++caps=$(xkbcli compile-keymap --include "$ROOT/etc/xkb" --include-defaults --layout us --options omarchy:caps_hyper | grep -A5 'key <CAPS>')
++[[ $caps == *"Hyper_L,"*"Multi_key ]"* ]] || fail "xkbcli compiles the Hyper key option" "$caps"
++pass "xkbcli compiles the Hyper key option"
++
++# The toggle file, loaded after the user's input.lua as default/hypr/toggles.lua
++# loads it, with the kb_options in effect at that point.
++toggle_load() {
++  OMARCHY_PATH="$ROOT" KB_OPTIONS="$1" ESCAPE="${2:-}" lua - <<'LUA'
++package.path = os.getenv("OMARCHY_PATH") .. "/?.lua;" .. package.path
++
++local set, handlers = nil, {}
++hl = {
++  get_config = function(key)
++    assert(key == "input.kb_options", "reads kb_options")
++    return os.getenv("KB_OPTIONS")
++  end,
++  config = function(config) set = config.input.kb_options end,
++  on = function(event, fn) handlers[event] = fn end,
++}
++
++if os.getenv("ESCAPE") == "false" then
++  omarchy_hyperkey_escape = false
++end
++
++dofile(os.getenv("OMARCHY_PATH") .. "/default/hypr/toggles/hyperkey.lua")
++print(("[%s] [%s]"):format(set or "unchanged", handlers["input.keyboard.key"] and "tap" or "no tap"))
++LUA
++}
++
++assert_toggle() {
++  local description="$1" expected="$2" actual
++  shift 2
++  actual=$(toggle_load "$@") || fail "$description" "$actual"
++  [[ $actual == "$expected" ]] || fail "$description" "expected: $expected"$'\n'"actual:   $actual"
++  pass "$description"
++}
++
++assert_toggle "the option joins Omarchy's default kb_options" \
++  "[omarchy:shift_caps_compose,omarchy:caps_hyper] [tap]" "omarchy:shift_caps_compose"
++assert_toggle "the option joins kb_options set under Setup > Input" \
++  "[omarchy:shift_caps_compose,grp:alts_toggle,omarchy:caps_hyper] [tap]" "omarchy:shift_caps_compose,grp:alts_toggle"
++assert_toggle "the option stands alone when kb_options are empty" \
++  "[omarchy:caps_hyper] [tap]" ""
++assert_toggle "the option is not added twice" \
++  "[unchanged] [tap]" "grp:alts_toggle,omarchy:caps_hyper"
++assert_toggle "omarchy_hyperkey_escape = false leaves taps alone" \
++  "[omarchy:caps_hyper] [no tap]" "" false
++
++# Feed key events to the tap handler. Each step is "<keycode> <time_ms> <state>";
++# the output lists the Escape key states sent.
++tap_events() {
++  OMARCHY_PATH="$ROOT" EVENTS="$1" lua - <<'LUA'
++package.path = os.getenv("OMARCHY_PATH") .. "/?.lua;" .. package.path
++
++local handler, sent = nil, {}
++hl = {
++  get_config = function() return "" end,
++  config = function() end,
++  on = function(_, fn) handler = fn end,
++  dsp = { send_key_state = function(args) return args end },
++  dispatch = function(args)
++    assert(args.mods == "" and args.key == "Escape", "sends a plain Escape")
++    table.insert(sent, args.state)
++  end,
++  timer = function(fn, opts)
++    assert(opts.type == "oneshot", "the key goes up once")
++    fn()
++  end,
++}
++
++dofile(os.getenv("OMARCHY_PATH") .. "/default/hypr/toggles/hyperkey.lua")
++for keycode, time, state in os.getenv("EVENTS"):gmatch("(%d+) (%d+) (%d+)") do
++  handler(tonumber(keycode), tonumber(time), tonumber(state))
++end
++print(#sent == 0 and "nothing" or table.concat(sent, " "))
++LUA
++}
++
++assert_tap() {
++  local description="$1" expected="$2" events="$3" actual
++  actual=$(tap_events "$events") || fail "$description" "$actual"
++  [[ $actual == "$expected" ]] || fail "$description" "expected: $expected"$'\n'"actual:   $actual"
++  pass "$description"
++}
++
++caps=66 shift=50 t=28 escape="down up"
++
++assert_tap "a quick tap on Caps Lock is Escape" "$escape" "$caps 1000 1 $caps 1120 0"
++assert_tap "a key pressed during the hold makes it Hyper, not a tap" "nothing" "$caps 1000 1 $t 1050 1 $t 1080 0 $caps 1120 0"
++assert_tap "a key still held from before makes it a chord, not a tap" "nothing" "$t 900 1 $caps 1000 1 $caps 1120 0"
++assert_tap "Shift + Caps Lock composes without sending Escape" "nothing" "$shift 900 1 $caps 1000 1 $caps 1100 0 $shift 1150 0"
++assert_tap "holding Caps Lock and letting go is not a tap" "nothing" "$caps 1000 1 $caps 1400 0"
++assert_tap "key repeat does not end a tap" "$escape" "$caps 1000 1 $caps 1100 2 $caps 1200 0"
++assert_tap "a key released before Caps Lock goes down doesn't count" "$escape" "$t 900 1 $t 950 0 $caps 1000 1 $caps 1100 0"
++assert_tap "a key whose release was missed stops counting as held" "$escape" "$t 1000 1 $caps 20000 1 $caps 20100 0"
++assert_tap "each tap is its own" "$escape $escape" "$caps 1000 1 $caps 1100 0 $caps 2000 1 $caps 2100 0"
++
++# HYPER in bindings, as written under Setup > Keyboard > Keybindings.
++HOME="$scratch" OMARCHY_PATH="$ROOT" lua - <<'LUA' || fail "HYPER in a binding stands for all four modifiers"
++package.path = os.getenv("OMARCHY_PATH") .. "/?.lua;" .. package.path
++
++local bound, unbound = {}, {}
++hl = setmetatable({
++  dsp = setmetatable({}, {
++    __index = function(_, name)
++      return function(arg) return { dsp = name, arg = arg } end
++    end,
++  }),
++  bind = function(keys) table.insert(bound, keys) end,
++  unbind = function(keys) table.insert(unbound, keys) end,
++}, {
++  __index = function()
++    return function() return {} end
++  end,
++})
++
++require("default.hypr.helpers")
++
++o.bind("HYPER + T", "Terminal", "terminal")
++o.rebind("HYPER + code:56", "Browser", "browser")
++o.bind("SUPER + H", "Not hyper", "h")
++o.bind("HYPERDRIVE", "A keysym that merely starts with HYPER", "x")
++
++assert(bound[1] == "SUPER + CTRL + ALT + SHIFT + T", bound[1])
++assert(unbound[1] == "SUPER + CTRL + ALT + SHIFT + code:56", unbound[1])
++assert(bound[2] == "SUPER + CTRL + ALT + SHIFT + code:56", bound[2])
++assert(bound[3] == "SUPER + H", bound[3])
++assert(bound[4] == "HYPERDRIVE", bound[4])
++LUA
++pass "HYPER in a binding stands for all four modifiers"
++
++# The command flips the toggle file through omarchy-hyprland-toggle and says
++# what Caps Lock does now.
++mkdir -p "$scratch/bin" "$scratch/home"
++for stub in omarchy-hyprland-toggle omarchy-notification-send; do
++  cat >"$scratch/bin/$stub" <<STUB
++#!/bin/bash
++echo "$stub \$*" >>"$scratch/calls"
++STUB
++  chmod +x "$scratch/bin/$stub"
++done
++
++toggle_command() {
++  rm -f "$scratch/calls"
++  HOME="$scratch/home" PATH="$scratch/bin:$ROOT/bin:$PATH" omarchy-toggle-hyperkey "$@"
++}
++
++flag="$scratch/home/.local/state/omarchy/toggles/hypr/hyperkey.lua"
++
++toggle_command on
++grep -qx "omarchy-hyprland-toggle hyperkey on" "$scratch/calls" || fail "on turns the Hyper key on" "$(cat "$scratch/calls")"
++grep -q "omarchy-notification-send .* Caps Lock is the Hyper key Hold it for" "$scratch/calls" || fail "on says what Caps Lock does now" "$(cat "$scratch/calls")"
++pass "on turns the Hyper key on"
++
++toggle_command off
++grep -qx "omarchy-hyprland-toggle hyperkey off" "$scratch/calls" || fail "off turns the Hyper key off" "$(cat "$scratch/calls")"
++grep -q "Caps Lock is Caps Lock again" "$scratch/calls" || fail "off says Caps Lock is back" "$(cat "$scratch/calls")"
++pass "off turns the Hyper key off"
++
++toggle_command
++grep -qx "omarchy-hyprland-toggle hyperkey on" "$scratch/calls" || fail "toggle turns an off Hyper key on" "$(cat "$scratch/calls")"
++mkdir -p "${flag%/*}" && touch "$flag"
++toggle_command toggle
++grep -qx "omarchy-hyprland-toggle hyperkey off" "$scratch/calls" || fail "toggle turns an on Hyper key off" "$(cat "$scratch/calls")"
++pass "toggle flips the Hyper key"
++
++if toggle_command sideways 2>/dev/null; then
++  fail "an unknown argument is refused"
++fi
++[[ ! -e $scratch/calls ]] || fail "an unknown argument changes nothing" "$(cat "$scratch/calls")"
++pass "an unknown argument is refused"
+-- 
+2.54.0 (Apple Git-157)
+

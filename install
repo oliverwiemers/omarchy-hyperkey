@@ -1,0 +1,83 @@
+#!/bin/bash
+
+# Install megakey for this user: Caps Lock as the Hyper key on Omarchy 4.
+# Nothing here needs root or touches a file a package owns:
+#
+#   ~/.config/xkb/rules/evdev               Omarchy's XKB rules plus omarchy:caps_hyper
+#   ~/.config/xkb/symbols/omarchy-hyperkey  what Caps Lock does as the Hyper key
+#   ~/.local/share/megakey/hypr/hyperkey.lua  the Hyprland toggle file
+#   ~/.local/bin/omarchy-toggle-hyperkey    turns it on and off
+#
+# Then it turns the Hyper key on, unless --no-enable is given.
+
+set -euo pipefail
+
+usage() {
+  echo "Usage: ./install [--no-enable]" >&2
+  exit 1
+}
+
+enable=1
+for arg in "$@"; do
+  case $arg in
+    --no-enable) enable=0 ;;
+    *) usage ;;
+  esac
+done
+
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+share="$HOME/.local/share/megakey"
+bin="$HOME/.local/bin"
+rules="$config_home/xkb/rules/evdev"
+symbols="$config_home/xkb/symbols/omarchy-hyperkey"
+marker="megakey: the Hyper key for Omarchy"
+
+fail() {
+  echo "megakey: $*" >&2
+  exit 1
+}
+
+omarchy_path=${OMARCHY_PATH:-/usr/share/omarchy}
+
+# The toggle file is Lua, which Omarchy's Hyprland config is from 4.0 on.
+[[ -f $omarchy_path/default/hypr/toggles.lua ]] ||
+  fail "this needs Omarchy 4 or newer (no $omarchy_path/default/hypr/toggles.lua)"
+[[ -f $config_home/hypr/hyprland.lua ]] ||
+  fail "this needs Hyprland's Lua config (no $config_home/hypr/hyprland.lua)"
+
+# Once Omarchy ships the Hyper key itself, its own command is the one to use.
+if grep -qs "omarchy:caps_hyper" /etc/xkb/rules/evdev; then
+  fail "Omarchy already has the Hyper key built in: run 'omarchy toggle hyperkey'"
+fi
+
+# A rules file of the user's own would be replaced, and with it whatever it adds.
+if [[ -e $rules ]] && ! grep -qF "$marker" "$rules"; then
+  fail "$rules exists and isn't megakey's; add the option from share/xkb/rules/evdev to it by hand"
+fi
+
+mkdir -p "${rules%/*}" "${symbols%/*}" "$share/hypr" "$bin"
+
+# Omarchy's rules carry omarchy:shift_caps_compose and include the system's.
+# Without them, include the system's directly.
+if [[ -f /etc/xkb/rules/evdev ]]; then
+  cp "$here/share/xkb/rules/evdev" "$rules"
+else
+  sed 's|^! include %E/evdev$|! include %S/evdev|' "$here/share/xkb/rules/evdev" >"$rules"
+fi
+cp "$here/share/xkb/symbols/omarchy-hyperkey" "$symbols"
+cp "$here/share/hypr/hyperkey.lua" "$share/hypr/hyperkey.lua"
+install -m 755 "$here/bin/omarchy-toggle-hyperkey" "$bin/omarchy-toggle-hyperkey"
+
+echo "Installed megakey:"
+printf '  %s\n' "$rules" "$symbols" "$share/hypr/hyperkey.lua" "$bin/omarchy-toggle-hyperkey"
+
+toggle_file="$HOME/.local/state/omarchy/toggles/hypr/hyperkey.lua"
+if [[ -f $toggle_file ]] || (( enable )); then
+  # On, or already on from an earlier install: reload with the new files.
+  "$bin/omarchy-toggle-hyperkey" on
+  echo "The Hyper key is on: hold Caps Lock for Super + Ctrl + Alt + Shift, tap it for Escape."
+  echo "Turn it off with: omarchy-toggle-hyperkey off"
+else
+  echo "Turn the Hyper key on with: omarchy-toggle-hyperkey on"
+fi
