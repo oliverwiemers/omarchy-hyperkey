@@ -93,3 +93,6 @@ On an Omarchy 4 machine:
 
 The tests compile real keymaps with libxkbcommon and check which modifiers Caps Lock holds. They also run the toggle file's tap timing against recorded key events and install into a scratch home.
 
+## License
+
+[MIT](LICENSE), like Omarchy.
