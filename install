@@ -73,8 +73,15 @@ echo "Installed megakey:"
 printf '  %s\n' "$rules" "$symbols" "$share/hypr/hyperkey.lua" "$bin/omarchy-toggle-hyperkey"
 
 toggle_file="$HOME/.local/state/omarchy/toggles/hypr/hyperkey.lua"
-if [[ -f $toggle_file ]] || (( enable )); then
-  # On, or already on from an earlier install: reload with the new files.
+if [[ -f $toggle_file ]]; then
+  # Already on from an earlier install. Hyprland only builds a new keymap when the
+  # layout or options change, so it would keep the old XKB files: off first.
+  rm -f "$toggle_file"
+  omarchy-restart-hyprctl
+  enable=1
+fi
+
+if (( enable )); then
   "$bin/omarchy-toggle-hyperkey" on
   echo "The Hyper key is on: hold Caps Lock for Super + Ctrl + Alt + Shift, tap it for Escape."
   echo "Turn it off with: omarchy-toggle-hyperkey off"

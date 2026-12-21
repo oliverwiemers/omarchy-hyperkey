@@ -3,13 +3,22 @@
 // Caps Lock itself goes away; turning the Hyper key off brings it back. The
 // keysym is Hyper_L so apps take the key for a modifier and type nothing for it.
 //
+// A Caps Lock that was on when the Hyper key came on can stay on, since Hyprland
+// carries locked modifiers over into the new keymap (with numlock_by_default).
+// FOUR_LEVEL_PLUS_LOCK gives Lock on its own a level of its own, the fifth, where
+// the key turns Caps Lock off one last time. Levels 3 and 4 are 1 and 2 with AltGr.
+//
 // Same section as caps_hyper in the upstream patch for /etc/xkb/symbols/omarchy,
 // in a file of its own so it never shadows Omarchy's.
 partial modifier_keys
 xkb_symbols "caps_hyper" {
   key <CAPS> {
-    type[Group1] = "TWO_LEVEL",
-    symbols[Group1] = [ Hyper_L, Multi_key ],
-    actions[Group1] = [ SetMods(modifiers = Shift+Control+Mod1+Mod4), NoAction() ]
+    type[Group1] = "FOUR_LEVEL_PLUS_LOCK",
+    symbols[Group1] = [ Hyper_L, Multi_key, Hyper_L, Multi_key, Caps_Lock ],
+    actions[Group1] = [
+      SetMods(modifiers = Shift+Control+Mod1+Mod4), NoAction(),
+      SetMods(modifiers = Shift+Control+Mod1+Mod4), NoAction(),
+      LockMods(modifiers = Lock, affect = unlock)
+    ]
   };
 };

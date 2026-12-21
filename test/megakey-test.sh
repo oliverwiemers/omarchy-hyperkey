@@ -34,6 +34,9 @@ trap 'rm -rf "$scratch"' EXIT
 # Omarchy's from /etc/xkb, which need to be there as on any Omarchy 4 install.
 [[ -f /etc/xkb/rules/evdev ]] || fail "Omarchy's XKB rules are in /etc/xkb"
 
+# Each step is +key (press) or -key (release), or *lock: Caps Lock locked the
+# way Hyprland carries it over into a new keymap. Prints what each step leaves.
+# With ROUNDTRIP=1 the keymap first goes through the text apps receive.
 xkb_check() {
   MEGAKEY_XKB="$ROOT/share/xkb" python3 - "$@" <<'PY'
 import ctypes, os, sys
@@ -44,10 +47,15 @@ xkb.xkb_context_new.restype = ctypes.c_void_p
 xkb.xkb_context_include_path_append.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
 xkb.xkb_keymap_new_from_names.restype = ctypes.c_void_p
 xkb.xkb_keymap_new_from_names.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
+xkb.xkb_keymap_get_as_string.restype = ctypes.c_char_p
+xkb.xkb_keymap_get_as_string.argtypes = [ctypes.c_void_p, ctypes.c_int]
+xkb.xkb_keymap_new_from_string.restype = ctypes.c_void_p
+xkb.xkb_keymap_new_from_string.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
 xkb.xkb_keymap_mod_get_index.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
 xkb.xkb_state_new.restype = ctypes.c_void_p
 xkb.xkb_state_new.argtypes = [ctypes.c_void_p]
 xkb.xkb_state_update_key.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int]
+xkb.xkb_state_update_mask.argtypes = [ctypes.c_void_p] + [ctypes.c_uint32] * 6
 xkb.xkb_state_serialize_mods.restype = ctypes.c_uint32
 xkb.xkb_state_serialize_mods.argtypes = [ctypes.c_void_p, ctypes.c_int]
 xkb.xkb_state_key_get_one_sym.restype = ctypes.c_uint32
@@ -67,10 +75,14 @@ names = RuleNames(b"evdev", b"pc105", layout.encode(), b"", options.encode())
 keymap = xkb.xkb_keymap_new_from_names(context, ctypes.byref(names), 0)
 if not keymap:
   sys.exit(f"keymap did not compile for {layout} with {options}")
+if os.environ.get("ROUNDTRIP"):
+  keymap = xkb.xkb_keymap_new_from_string(context, xkb.xkb_keymap_get_as_string(keymap, 1), 1, 0)
+  if not keymap:
+    sys.exit("the keymap apps receive did not compile")
 state = xkb.xkb_state_new(keymap)
 
-codes = {"caps": 66, "shift": 50, "t": 28}
-bits = {name: 1 << xkb.xkb_keymap_mod_get_index(keymap, name.encode()) for name in ("Shift", "Lock", "Control", "Mod1", "Mod4")}
+codes = {"caps": 66, "shift": 50, "t": 28, "altgr": 108}
+bits = {name: 1 << xkb.xkb_keymap_mod_get_index(keymap, name.encode()) for name in ("Shift", "Lock", "Control", "Mod1", "Mod4", "Mod5")}
 
 def held():
   mask = xkb.xkb_state_serialize_mods(state, 1 << 3)
@@ -83,10 +95,13 @@ def sym(key):
 
 out = []
 for step in keys:
-  key = step[1:]
-  if step[0] == "+":
-    out.append(sym(key))
-  xkb.xkb_state_update_key(state, codes[key], 1 if step[0] == "+" else 0)
+  if step == "*lock":
+    xkb.xkb_state_update_mask(state, 0, 0, bits["Lock"], 0, 0, 0)
+  else:
+    key = step[1:]
+    if step[0] == "+":
+      out.append(sym(key))
+    xkb.xkb_state_update_key(state, codes[key], 1 if step[0] == "+" else 0)
   out.append(held())
 print(" ".join(out))
 PY
@@ -111,13 +126,25 @@ assert_xkb "the Hyper key wins over Omarchy's compose option listed before it" \
   "Hyper_L $hyper none" us omarchy:shift_caps_compose,omarchy:caps_hyper +caps -caps
 assert_xkb "the Hyper key works with a second, non-Latin layout" \
   "Hyper_L $hyper none" us,ru omarchy:shift_caps_compose,grp:alts_toggle,omarchy:caps_hyper +caps -caps
+assert_xkb "the Hyper key works on a German layout, with AltGr held too" \
+  "Hyper_L $hyper none ISO_Level3_Shift Mod5 Hyper_L $hyper+Mod5 Mod5 none" \
+  de omarchy:shift_caps_compose,omarchy:caps_hyper +caps -caps +altgr +caps -caps -altgr
+assert_xkb "a Caps Lock left on when the Hyper key comes on goes off with one press" \
+  "Lock Caps_Lock Lock none Hyper_L $hyper none" \
+  us omarchy:shift_caps_compose,omarchy:caps_hyper '*lock' +caps -caps +caps -caps
+assert_xkb "Shift + Caps Lock still composes while a Caps Lock left on waits" \
+  "Lock Shift_L Shift+Lock Multi_key Shift+Lock Shift+Lock Lock" \
+  us omarchy:shift_caps_compose,omarchy:caps_hyper '*lock' +shift +caps -caps -shift
+ROUNDTRIP=1 assert_xkb "apps get the same keymap: Hyper, compose and the way out of Caps Lock" \
+  "Hyper_L $hyper none Shift_L Shift Multi_key Shift Shift none Lock Caps_Lock Lock none" \
+  de omarchy:shift_caps_compose,omarchy:caps_hyper +caps -caps +shift +caps -caps -shift '*lock' +caps -caps
 assert_xkb "Omarchy's own option still works through megakey's rules" \
   "Caps_Lock Lock Lock Caps_Lock Lock none" us omarchy:shift_caps_compose +caps -caps +caps -caps
 
 # --- The Hyprland toggle file -----------------------------------------------
 
 toggle_load() {
-  TOGGLE="$ROOT/share/hypr/hyperkey.lua" KB_OPTIONS="$1" lua - <<'LUA'
+  TOGGLE="$ROOT/share/hypr/hyperkey.lua" KB_OPTIONS="$1" ESCAPE="${2:-}" lua - <<'LUA'
 local set, tap = nil, false
 hl = {
   get_config = function(key)
@@ -127,6 +154,9 @@ hl = {
   config = function(config) set = config.input.kb_options end,
   on = function(event) tap = event == "input.keyboard.key" end,
 }
+if os.getenv("ESCAPE") == "false" then
+  omarchy_hyperkey_escape = false
+end
 dofile(os.getenv("TOGGLE"))
 print(("[%s] [%s]"):format(set or "unchanged", tap and "tap" or "no tap"))
 LUA
@@ -138,11 +168,15 @@ assert_equal "the option joins kb_options set under Setup > Input" \
   "[omarchy:shift_caps_compose,grp:alts_toggle,omarchy:caps_hyper] [tap]" "$(toggle_load omarchy:shift_caps_compose,grp:alts_toggle)"
 assert_equal "the option stands alone when kb_options are empty" "[omarchy:caps_hyper] [tap]" "$(toggle_load "")"
 assert_equal "the option is not added twice" "[unchanged] [tap]" "$(toggle_load grp:alts_toggle,omarchy:caps_hyper)"
+assert_equal "omarchy_hyperkey_escape = false leaves taps alone" "[omarchy:caps_hyper] [no tap]" "$(toggle_load "" false)"
 
 # Each step is "<keycode> <time_ms> <state>"; prints the Escape states sent.
+# CAPS_LOCK=on has a keyboard report a Caps Lock left on from before.
 tap_events() {
-  TOGGLE="$ROOT/share/hypr/hyperkey.lua" EVENTS="$1" lua - <<'LUA'
+  TOGGLE="$ROOT/share/hypr/hyperkey.lua" EVENTS="$1" CAPS_LOCK="${2:-off}" lua - <<'LUA'
 local handler, sent = nil, {}
+-- No hl.timer: Escape has to go down and up while the Caps Lock release is
+-- being handled, before Hyprland sends the window the modifiers for it.
 hl = {
   get_config = function() return "" end,
   config = function() end,
@@ -152,46 +186,72 @@ hl = {
     assert(args.mods == "" and args.key == "Escape", "sends a plain Escape")
     table.insert(sent, args.state)
   end,
-  timer = function(fn) fn() end,
+  get_devices = function()
+    return { { name = "keyboard", caps_lock = os.getenv("CAPS_LOCK") == "on" }, { name = "mouse" } }
+  end,
 }
 dofile(os.getenv("TOGGLE"))
 for keycode, time, state in os.getenv("EVENTS"):gmatch("(%d+) (%d+) (%d+)") do
+  local before = #sent
   handler(tonumber(keycode), tonumber(time), tonumber(state))
+  assert((#sent - before) % 2 == 0, "Escape goes down and up within one key event")
 end
 print(#sent == 0 and "nothing" or table.concat(sent, " "))
 LUA
 }
 
-caps=66 shift=50 t=28
-assert_equal "a quick tap on Caps Lock is Escape" "down up" "$(tap_events "$caps 1000 1 $caps 1120 0")"
+caps=66 shift=50 t=28 escape="down up"
+assert_equal "a quick tap on Caps Lock is Escape" "$escape" "$(tap_events "$caps 1000 1 $caps 1120 0")"
 assert_equal "a key pressed during the hold makes it Hyper, not a tap" "nothing" "$(tap_events "$caps 1000 1 $t 1050 1 $t 1080 0 $caps 1120 0")"
+assert_equal "a key still held from before makes it a chord, not a tap" "nothing" "$(tap_events "$t 900 1 $caps 1000 1 $caps 1120 0")"
 assert_equal "Shift + Caps Lock composes without sending Escape" "nothing" "$(tap_events "$shift 900 1 $caps 1000 1 $caps 1100 0 $shift 1150 0")"
 assert_equal "holding Caps Lock and letting go is not a tap" "nothing" "$(tap_events "$caps 1000 1 $caps 1400 0")"
+assert_equal "key repeat does not end a tap" "$escape" "$(tap_events "$caps 1000 1 $caps 1100 2 $caps 1200 0")"
+assert_equal "a key released before Caps Lock goes down doesn't count" "$escape" "$(tap_events "$t 900 1 $t 950 0 $caps 1000 1 $caps 1100 0")"
+assert_equal "a key whose release was missed stops counting as held" "$escape" "$(tap_events "$t 1000 1 $caps 20000 1 $caps 20100 0")"
+assert_equal "each tap is its own" "$escape $escape" "$(tap_events "$caps 1000 1 $caps 1100 0 $caps 2000 1 $caps 2100 0")"
+assert_equal "an input method handing the keys back is no second tap" "$escape" \
+  "$(tap_events "$caps 1000 1 $caps 1000 1 $caps 1100 0 $caps 1100 0")"
+assert_equal "...not even when its copy comes after the tap" "$escape" \
+  "$(tap_events "$caps 1000 1 $caps 1100 0 $caps 1000 1 $caps 1100 0")"
+assert_equal "the press that turns off a Caps Lock left on is not a tap" "nothing" \
+  "$(tap_events "$caps 1000 1 $caps 1100 0" on)"
 
 # --- install, toggle and uninstall in a scratch home ---------------------------
 
 home="$scratch/home"
 omarchy="$scratch/omarchy"
+toggle_file="$home/.local/state/omarchy/toggles/hypr/hyperkey.lua"
 mkdir -p "$home/.config/hypr" "$omarchy/default/hypr" "$scratch/stubs"
 touch "$home/.config/hypr/hyprland.lua" "$omarchy/default/hypr/toggles.lua"
-for stub in omarchy-restart-hyprctl omarchy-notification-send; do
-  printf '#!/bin/bash\necho "%s $*" >>"%s/calls"\n' "$stub" "$scratch" >"$scratch/stubs/$stub"
-  chmod +x "$scratch/stubs/$stub"
-done
+# A reload notes whether the Hyper key was on for it.
+cat >"$scratch/stubs/omarchy-restart-hyprctl" <<STUB
+#!/bin/bash
+if [[ -f "$toggle_file" ]]; then echo "reload with the Hyper key"; else echo "reload without it"; fi >>"$scratch/calls"
+STUB
+printf '#!/bin/bash\necho "notify $*" >>"%s/calls"\n' "$scratch" >"$scratch/stubs/omarchy-notification-send"
+chmod +x "$scratch/stubs/"*
 
 in_home() {
   HOME="$home" OMARCHY_PATH="$omarchy" PATH="$scratch/stubs:$home/.local/bin:$PATH" "$@"
 }
 
-toggle_file="$home/.local/state/omarchy/toggles/hypr/hyperkey.lua"
+reloads() { grep reload "$scratch/calls" | paste -sd ',' -; }
 
 in_home "$ROOT/install" >/dev/null
 for file in .config/xkb/rules/evdev .config/xkb/symbols/omarchy-hyperkey .local/share/megakey/hypr/hyperkey.lua .local/bin/omarchy-toggle-hyperkey; do
   [[ -f $home/$file ]] || fail "install puts $file in place"
 done
 cmp -s "$ROOT/share/hypr/hyperkey.lua" "$toggle_file" || fail "install turns the Hyper key on"
-grep -q "omarchy-restart-hyprctl" "$scratch/calls" || fail "turning it on reloads Hyprland"
+[[ $(reloads) == "reload with the Hyper key" ]] || fail "turning it on reloads Hyprland" "$(reloads)"
 pass "install puts everything in place and turns the Hyper key on"
+
+rm -f "$scratch/calls"
+in_home "$ROOT/install" >/dev/null
+[[ $(reloads) == "reload without it,reload with the Hyper key" ]] ||
+  fail "installing again while on reloads without the option first" "$(reloads)"
+[[ -f $toggle_file ]] || fail "installing again while on leaves it on"
+pass "installing again while on rebuilds the keymap: off, then on"
 
 in_home omarchy-toggle-hyperkey off
 [[ ! -e $toggle_file ]] || fail "off removes the toggle file"

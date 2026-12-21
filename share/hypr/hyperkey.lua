@@ -28,6 +28,10 @@ if _G.omarchy_hyperkey_escape ~= false then
 
   local held = {}
   local caps_down_at = nil
+  -- When Caps Lock last went down ([1]) and up ([0]). An input method such as
+  -- fcitx5 hands the keys it doesn't use back through a virtual keyboard of its
+  -- own, with the same time, and that copy is not a second tap.
+  local caps_seen = {}
 
   local function anything_held(now)
     for keycode, since in pairs(held) do
@@ -40,34 +44,52 @@ if _G.omarchy_hyperkey_escape ~= false then
     return false
   end
 
-  -- Same down/up split as the clipboard shortcuts in bindings/clipboard.lua, and
-  -- like them it reaches focused layer-shell surfaces such as Omarchy's menu.
+  -- A Caps Lock that was on when the Hyper key came on stays on until the key is
+  -- pressed once more (see share/xkb/symbols/omarchy-hyperkey). That press turns
+  -- Caps Lock off, so it is not a tap.
+  local function caps_lock_on()
+    for _, device in ipairs(hl.get_devices()) do
+      if device.caps_lock then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- Escape goes down and up at once, while Hyprland is still handling the Caps
+  -- Lock release. send_key_state leaves the window thinking no modifier is on at
+  -- all, not even Num Lock, and on the wrong layout. The modifiers Hyprland sends
+  -- right after, for the release, set that straight; an up sent any later would
+  -- undo it until the next modifier key. Like the clipboard shortcuts in
+  -- bindings/clipboard.lua, it reaches focused layer-shell surfaces such as
+  -- Omarchy's menu.
   local function send_escape()
     hl.dispatch(hl.dsp.send_key_state({ mods = "", key = "Escape", state = "down" }))
-
-    hl.timer(function()
-      hl.dispatch(hl.dsp.send_key_state({ mods = "", key = "Escape", state = "up" }))
-    end, { timeout = 50, type = "oneshot" })
+    hl.dispatch(hl.dsp.send_key_state({ mods = "", key = "Escape", state = "up" }))
   end
 
   hl.on("input.keyboard.key", function(keycode, time_ms, state)
-    if state == 1 then
-      if keycode == caps_lock then
-        caps_down_at = not anything_held(time_ms) and time_ms or nil
-      else
-        caps_down_at = nil
-        held[keycode] = time_ms
+    if keycode == caps_lock then
+      -- State 2 is a repeat, which changes nothing.
+      if state > 1 or caps_seen[state] == time_ms then
+        return
       end
-    elseif state == 0 then
-      if keycode == caps_lock then
+      caps_seen[state] = time_ms
+
+      if state == 1 then
+        caps_down_at = not anything_held(time_ms) and not caps_lock_on() and time_ms or nil
+      else
         local tapped = caps_down_at and time_ms - caps_down_at < tap_ms
         caps_down_at = nil
         if tapped then
           send_escape()
         end
-      else
-        held[keycode] = nil
       end
+    elseif state == 1 then
+      caps_down_at = nil
+      held[keycode] = time_ms
+    elseif state == 0 then
+      held[keycode] = nil
     end
   end)
 end

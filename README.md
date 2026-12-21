@@ -57,7 +57,9 @@ omarchy_hyperkey_escape = false
 ## How it works
 
 - **XKB** (`share/xkb`): Caps Lock gets the keysym `Hyper_L` and the action `SetMods(Shift+Control+Mod1+Mod4)` on its first level, so the compositor and every app see all four modifiers while it's held. On the Shift level it is `Multi_key` with no action, which keeps `Shift + Caps Lock` as compose without ever locking Caps.
-- **Hyprland** (`share/hypr/hyperkey.lua`): Omarchy loads every file in `~/.local/state/omarchy/toggles/hypr/` after your own config. The toggle file reads the `kb_options` in effect, yours included, and appends `omarchy:caps_hyper`. It also watches `input.keyboard.key`. If Caps Lock is pressed with nothing else held and let go within 300 ms, with no other key in between, it sends Escape to the focused window or panel.
+- **Caps Lock left on**: if Caps Lock is on when you turn the Hyper key on, Hyprland keeps it locked in the new keymap (it does with `numlock_by_default`). The key type `FOUR_LEVEL_PLUS_LOCK` gives that case a level of its own, where the key is Caps Lock one last time: press it once and Caps Lock goes off, and from then on it's the Hyper key.
+- **Hyprland** (`share/hypr/hyperkey.lua`): Omarchy loads every file in `~/.local/state/omarchy/toggles/hypr/` after your own config. The toggle file reads the `kb_options` in effect, yours included, and appends `omarchy:caps_hyper`. It also watches `input.keyboard.key`. If Caps Lock is pressed with nothing else held and let go within 300 ms, with no other key in between, it sends Escape to the focused window or panel. Escape goes down and up while Hyprland handles the Caps Lock release, so the modifiers it sends right after keep Num Lock and your layout as they were. An input method such as fcitx5 hands keys back with the same timestamp; those copies don't count as a second tap.
+- **Updating**: Hyprland only builds a new keymap when the layout or options change. Running `./install` again while the Hyper key is on turns it off and on, so new XKB files take effect right away.
 
 ## Upstream
 
