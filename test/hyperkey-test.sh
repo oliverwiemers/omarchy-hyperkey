@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Tests for the standalone build. Run on Omarchy 4: ./test/megakey-test.sh
+# Tests for the standalone build. Run on Omarchy 4: ./test/hyperkey-test.sh
 # Needs lua and python3 (with libxkbcommon), both part of Omarchy.
 
 set -euo pipefail
@@ -30,7 +30,7 @@ trap 'rm -rf "$scratch"' EXIT
 
 # --- XKB: the keymap Hyprland builds, driven through libxkbcommon itself ------
 
-# The user's xkb directory is megakey's share/xkb here. Its rules include
+# The user's xkb directory is omarchy-hyperkey's share/xkb here. Its rules include
 # Omarchy's from /etc/xkb, which need to be there as on any Omarchy 4 install.
 [[ -f /etc/xkb/rules/evdev ]] || fail "Omarchy's XKB rules are in /etc/xkb"
 
@@ -38,7 +38,7 @@ trap 'rm -rf "$scratch"' EXIT
 # way Hyprland carries it over into a new keymap. Prints what each step leaves.
 # With ROUNDTRIP=1 the keymap first goes through the text apps receive.
 xkb_check() {
-  MEGAKEY_XKB="$ROOT/share/xkb" python3 - "$@" <<'PY'
+  HYPERKEY_XKB="$ROOT/share/xkb" python3 - "$@" <<'PY'
 import ctypes, os, sys
 
 layout, options, *keys = sys.argv[1:]
@@ -68,7 +68,7 @@ class RuleNames(ctypes.Structure):
 # The order libxkbcommon itself uses: the user's directory, then /etc/xkb, then
 # the system's. The real ~/.config/xkb is left out so an install can't mask a bug.
 context = xkb.xkb_context_new(1 | 2)
-for path in (os.environ["MEGAKEY_XKB"], "/etc/xkb", "/usr/share/xkeyboard-config-2", "/usr/share/X11/xkb"):
+for path in (os.environ["HYPERKEY_XKB"], "/etc/xkb", "/usr/share/xkeyboard-config-2", "/usr/share/X11/xkb"):
   if os.path.isdir(path):
     xkb.xkb_context_include_path_append(context, path.encode())
 names = RuleNames(b"evdev", b"pc105", layout.encode(), b"", options.encode())
@@ -138,7 +138,7 @@ assert_xkb "Shift + Caps Lock still composes while a Caps Lock left on waits" \
 ROUNDTRIP=1 assert_xkb "apps get the same keymap: Hyper, compose and the way out of Caps Lock" \
   "Hyper_L $hyper none Shift_L Shift Multi_key Shift Shift none Lock Caps_Lock Lock none" \
   de omarchy:shift_caps_compose,omarchy:caps_hyper +caps -caps +shift +caps -caps -shift '*lock' +caps -caps
-assert_xkb "Omarchy's own option still works through megakey's rules" \
+assert_xkb "Omarchy's own option still works through omarchy-hyperkey's rules" \
   "Caps_Lock Lock Lock Caps_Lock Lock none" us omarchy:shift_caps_compose +caps -caps +caps -caps
 
 # --- The Hyprland toggle file -----------------------------------------------
@@ -239,7 +239,7 @@ in_home() {
 reloads() { grep reload "$scratch/calls" | paste -sd ',' -; }
 
 in_home "$ROOT/install" >/dev/null
-for file in .config/xkb/rules/evdev .config/xkb/symbols/omarchy-hyperkey .local/share/megakey/hypr/hyperkey.lua .local/bin/omarchy-toggle-hyperkey; do
+for file in .config/xkb/rules/evdev .config/xkb/symbols/omarchy-hyperkey .local/share/omarchy-hyperkey/hypr/hyperkey.lua .local/bin/omarchy-toggle-hyperkey; do
   [[ -f $home/$file ]] || fail "install puts $file in place"
 done
 cmp -s "$ROOT/share/hypr/hyperkey.lua" "$toggle_file" || fail "install turns the Hyper key on"
@@ -260,7 +260,7 @@ in_home omarchy-toggle-hyperkey
 pass "omarchy-toggle-hyperkey turns it off and on"
 
 in_home "$ROOT/uninstall" >/dev/null
-[[ ! -e $toggle_file && ! -e $home/.config/xkb && ! -e $home/.local/share/megakey && ! -e $home/.local/bin/omarchy-toggle-hyperkey ]] ||
+[[ ! -e $toggle_file && ! -e $home/.config/xkb && ! -e $home/.local/share/omarchy-hyperkey && ! -e $home/.local/bin/omarchy-toggle-hyperkey ]] ||
   fail "uninstall removes everything" "$(cd "$home" && find . -type f)"
 pass "uninstall turns it off and removes everything"
 

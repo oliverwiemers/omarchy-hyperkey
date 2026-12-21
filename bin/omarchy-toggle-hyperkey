@@ -4,11 +4,11 @@
 # omarchy:args=[toggle|on|off]
 # omarchy:examples=omarchy-toggle-hyperkey | omarchy-toggle-hyperkey on | omarchy-toggle-hyperkey off
 
-# The standalone build from megakey. It works like the upstream command, but
+# The standalone build from omarchy-hyperkey. It works like the upstream command, but
 # brings its own toggle file instead of $OMARCHY_PATH/default/hypr/toggles/
 # hyperkey.lua, and its own notification text instead of Omarchy's catalog.
 
-toggle_source="${MEGAKEY_SHARE:-$HOME/.local/share/megakey}/hypr/hyperkey.lua"
+toggle_source="$HOME/.local/share/omarchy-hyperkey/hypr/hyperkey.lua"
 toggle_file="$HOME/.local/state/omarchy/toggles/hypr/hyperkey.lua"
 
 case ${1:-toggle} in
@@ -28,7 +28,7 @@ esac
 
 if [[ $hyperkey == "on" ]]; then
   if [[ ! -f $toggle_source ]]; then
-    echo "omarchy-toggle-hyperkey: $toggle_source is missing; run megakey's ./install again" >&2
+    echo "omarchy-toggle-hyperkey: $toggle_source is missing; run omarchy-hyperkey's ./install again" >&2
     exit 1
   fi
   mkdir -p "${toggle_file%/*}"

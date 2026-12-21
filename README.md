@@ -1,8 +1,10 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# megakey
+# omarchy-hyperkey
 
 The Hyper key for [Omarchy](https://omarchy.org): hold Caps Lock and it's `Super + Ctrl + Alt + Shift` at once. You get a fifth modifier plane that no app and almost no Omarchy hotkey uses, free for your own shortcuts. It's the [Hyperkey](https://hyperkey.app) idea, done the Omarchy way.
+
+This is an unofficial add-on. The same feature is proposed for Omarchy itself (see [Upstream](#upstream)); once Omarchy ships it, you won't need this.
 
 - **Hold Caps Lock** for `Super + Ctrl + Alt + Shift`.
 - **Tap Caps Lock** on its own for Escape.
@@ -15,8 +17,8 @@ It's built from parts Omarchy already has, so no daemon runs and nothing needs r
 Needs Omarchy 4 (Hyprland's Lua config).
 
 ```bash
-git clone <this repo> ~/.local/src/megakey
-cd ~/.local/src/megakey
+git clone https://github.com/oliverwiemers/omarchy-hyperkey.git ~/.local/src/omarchy-hyperkey
+cd ~/.local/src/omarchy-hyperkey
 ./install
 ```
 
@@ -26,7 +28,7 @@ This puts four files in your home directory and turns the Hyper key on. Nothing 
 | --- | --- |
 | `~/.config/xkb/rules/evdev` | Omarchy's XKB rules plus the `omarchy:caps_hyper` option |
 | `~/.config/xkb/symbols/omarchy-hyperkey` | What Caps Lock does as the Hyper key |
-| `~/.local/share/megakey/hypr/hyperkey.lua` | The Hyprland toggle file |
+| `~/.local/share/omarchy-hyperkey/hypr/hyperkey.lua` | The Hyprland toggle file |
 | `~/.local/bin/omarchy-toggle-hyperkey` | Turns it on and off |
 
 To install without turning it on, run `./install --no-enable`. To remove everything again, run `./uninstall`.
@@ -63,7 +65,7 @@ omarchy_hyperkey_escape = false
 
 ## Upstream
 
-`upstream/` holds the same feature as a patch for [basecamp/omarchy](https://github.com/basecamp/omarchy), written to the repo's conventions:
+`upstream/` holds the same feature as a patch for [Omarchy](https://github.com/omacom/omarchy), written to the repo's conventions:
 
 - the `caps_hyper` section in `etc/xkb/symbols/omarchy`
 - the `omarchy toggle hyperkey` command
@@ -79,7 +81,8 @@ Apply it to a checkout of the `quattro` branch with `git am upstream/*.patch`. O
 On an Omarchy 4 machine:
 
 ```bash
-./test/megakey-test.sh
+./test/hyperkey-test.sh
 ```
 
 The tests compile real keymaps with libxkbcommon and check which modifiers Caps Lock holds. They also run the toggle file's tap timing against recorded key events and install into a scratch home.
+

@@ -1,4 +1,4 @@
-// megakey: the Hyper key for Omarchy, installed for this user only.
+// omarchy-hyperkey: the Hyper key for Omarchy, installed for this user only.
 // libxkbcommon reads ~/.config/xkb before /etc/xkb, so this ruleset includes
 // Omarchy's own (which includes the system's) and adds one option to it.
 ! include %E/evdev

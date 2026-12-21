@@ -1,12 +1,12 @@
 #!/bin/bash
 
-# Install megakey for this user: Caps Lock as the Hyper key on Omarchy 4.
+# Install omarchy-hyperkey for this user: Caps Lock as the Hyper key on Omarchy 4.
 # Nothing here needs root or touches a file a package owns:
 #
-#   ~/.config/xkb/rules/evdev               Omarchy's XKB rules plus omarchy:caps_hyper
-#   ~/.config/xkb/symbols/omarchy-hyperkey  what Caps Lock does as the Hyper key
-#   ~/.local/share/megakey/hypr/hyperkey.lua  the Hyprland toggle file
-#   ~/.local/bin/omarchy-toggle-hyperkey    turns it on and off
+#   ~/.config/xkb/rules/evdev                          Omarchy's XKB rules plus omarchy:caps_hyper
+#   ~/.config/xkb/symbols/omarchy-hyperkey             what Caps Lock does as the Hyper key
+#   ~/.local/share/omarchy-hyperkey/hypr/hyperkey.lua  the Hyprland toggle file
+#   ~/.local/bin/omarchy-toggle-hyperkey               turns it on and off
 #
 # Then it turns the Hyper key on, unless --no-enable is given.
 
@@ -27,14 +27,14 @@ done
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 config_home=${XDG_CONFIG_HOME:-$HOME/.config}
-share="$HOME/.local/share/megakey"
+share="$HOME/.local/share/omarchy-hyperkey"
 bin="$HOME/.local/bin"
 rules="$config_home/xkb/rules/evdev"
 symbols="$config_home/xkb/symbols/omarchy-hyperkey"
-marker="megakey: the Hyper key for Omarchy"
+marker="omarchy-hyperkey: the Hyper key for Omarchy"
 
 fail() {
-  echo "megakey: $*" >&2
+  echo "omarchy-hyperkey: $*" >&2
   exit 1
 }
 
@@ -53,7 +53,7 @@ fi
 
 # A rules file of the user's own would be replaced, and with it whatever it adds.
 if [[ -e $rules ]] && ! grep -qF "$marker" "$rules"; then
-  fail "$rules exists and isn't megakey's; add the option from share/xkb/rules/evdev to it by hand"
+  fail "$rules exists and isn't omarchy-hyperkey's; add the option from share/xkb/rules/evdev to it by hand"
 fi
 
 mkdir -p "${rules%/*}" "${symbols%/*}" "$share/hypr" "$bin"
@@ -69,7 +69,7 @@ cp "$here/share/xkb/symbols/omarchy-hyperkey" "$symbols"
 cp "$here/share/hypr/hyperkey.lua" "$share/hypr/hyperkey.lua"
 install -m 755 "$here/bin/omarchy-toggle-hyperkey" "$bin/omarchy-toggle-hyperkey"
 
-echo "Installed megakey:"
+echo "Installed omarchy-hyperkey:"
 printf '  %s\n' "$rules" "$symbols" "$share/hypr/hyperkey.lua" "$bin/omarchy-toggle-hyperkey"
 
 toggle_file="$HOME/.local/state/omarchy/toggles/hypr/hyperkey.lua"
