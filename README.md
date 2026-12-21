@@ -72,7 +72,7 @@ omarchy_hyperkey_escape = false
 
 ## Upstream
 
-`upstream/` holds the same feature as a patch for [Omarchy](https://github.com/omacom/omarchy), written to the repo's conventions:
+`upstream/` holds the same feature as patches for [Omarchy](https://github.com/omacom/omarchy), written to the repo's conventions:
 
 - the `caps_hyper` section in `etc/xkb/symbols/omarchy`
 - the `omarchy toggle hyperkey` command
@@ -81,7 +81,7 @@ omarchy_hyperkey_escape = false
 - docs in the manual
 - `test/shell.d/hyperkey-test.sh`
 
-It's proposed in [omacom/omarchy#24030](https://github.com/omacom/omarchy/pull/24030). Apply it to a checkout of the `quattro` branch with `git am upstream/*.patch`. Once Omarchy ships the Hyper key, run `./uninstall` and use `omarchy toggle hyperkey` instead.
+It's proposed in [omacom/omarchy#24030](https://github.com/omacom/omarchy/pull/24030). Apply them to a checkout of the `quattro` branch with `git am upstream/*.patch`. Once Omarchy ships the Hyper key, run `./uninstall` and use `omarchy toggle hyperkey` instead.
 
 ## Tests
 

@@ -1,7 +1,8 @@
 From 88ff34531dda8211668a38e3ead93f5208bdb773 Mon Sep 17 00:00:00 2001
 From: Oliver Wiemers <oliver@oliverwiemers.de>
 Date: Sun, 20 Dec 2026 17:19:04 +0100
-Subject: [PATCH] Add a Hyper key: Caps Lock held as Super + Ctrl + Alt + Shift
+Subject: [PATCH 1/2] Add a Hyper key: Caps Lock held as Super + Ctrl + Alt +
+ Shift
 
 omarchy toggle hyperkey (or Setup > Keyboard > Hyper Key On) adds the
 omarchy:caps_hyper XKB option to whatever kb_options are in effect. Held,
