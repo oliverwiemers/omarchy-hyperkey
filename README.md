@@ -4,7 +4,7 @@
 
 The Hyper key for [Omarchy](https://omarchy.org): hold Caps Lock and it's `Super + Ctrl + Alt + Shift` at once. You get a fifth modifier plane that no app and almost no Omarchy hotkey uses, free for your own shortcuts. It's the [Hyperkey](https://hyperkey.app) idea, done the Omarchy way.
 
-This is an unofficial add-on. The same feature is proposed for Omarchy itself (see [Upstream](#upstream)); once Omarchy ships it, you won't need this.
+This is an unofficial add-on. The same feature is proposed for Omarchy itself in [#24030](https://github.com/omacom/omarchy/pull/24030) (see [Upstream](#upstream)); once Omarchy ships it, you won't need this.
 
 - **Hold Caps Lock** for `Super + Ctrl + Alt + Shift`.
 - **Tap Caps Lock** on its own for Escape.
@@ -81,7 +81,7 @@ omarchy_hyperkey_escape = false
 - docs in the manual
 - `test/shell.d/hyperkey-test.sh`
 
-Apply it to a checkout of the `quattro` branch with `git am upstream/*.patch`. Once Omarchy ships the Hyper key, run `./uninstall` and use `omarchy toggle hyperkey` instead.
+It's proposed in [omacom/omarchy#24030](https://github.com/omacom/omarchy/pull/24030). Apply it to a checkout of the `quattro` branch with `git am upstream/*.patch`. Once Omarchy ships the Hyper key, run `./uninstall` and use `omarchy toggle hyperkey` instead.
 
 ## Tests
 
