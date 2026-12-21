@@ -50,6 +50,13 @@ o.bind("SUPER + CTRL + ALT + SHIFT + O", "Obsidian", o.launch_sole("obsidian", "
 
 Omarchy itself only puts one hotkey on this plane: `Super + Shift + Ctrl + Alt + C`, screen recording without audio.
 
+To have it in the Omarchy menu under _Setup > Keyboard_, add these two rows to your menu extension, `~/.config/omarchy/extensions/omarchy-menu.jsonc`, inside its outer braces. They show _Hyper Key On_ while it's off and _Hyper Key Off_ while it's on, with the same ids as the upstream patch, so nothing shows twice once Omarchy has them:
+
+```jsonc
+"setup.keyboard.hyperkey-on": {"icon":"󰘲","label":"Hyper Key On","when":"[[ ! -f ~/.local/state/omarchy/toggles/hypr/hyperkey.lua ]]","action":"omarchy-toggle-hyperkey"},
+"setup.keyboard.hyperkey-off": {"icon":"󰘲","label":"Hyper Key Off","when":"[[ -f ~/.local/state/omarchy/toggles/hypr/hyperkey.lua ]]","action":"omarchy-toggle-hyperkey"},
+```
+
 To keep a tap from sending Escape, set this near the top of `~/.config/hypr/hyprland.lua`:
 
 ```lua
