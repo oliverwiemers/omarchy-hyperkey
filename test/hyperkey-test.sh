@@ -34,8 +34,9 @@ trap 'rm -rf "$scratch"' EXIT
 # Omarchy's from /etc/xkb, which need to be there as on any Omarchy 4 install.
 [[ -f /etc/xkb/rules/evdev ]] || fail "Omarchy's XKB rules are in /etc/xkb"
 
-# Each step is +key (press) or -key (release), or *lock: Caps Lock locked the
-# way Hyprland carries it over into a new keymap. Prints what each step leaves.
+# Each step is +key (press) or -key (release), *lock: Caps Lock locked the way
+# Hyprland carries it over into a new keymap, or @N: switch to layout N, which
+# may name a variant as in de(neo). Prints what each step leaves.
 # With ROUNDTRIP=1 the keymap first goes through the text apps receive.
 xkb_check() {
   HYPERKEY_XKB="$ROOT/share/xkb" python3 - "$@" <<'PY'
@@ -71,7 +72,8 @@ context = xkb.xkb_context_new(1 | 2)
 for path in (os.environ["HYPERKEY_XKB"], "/etc/xkb", "/usr/share/xkeyboard-config-2", "/usr/share/X11/xkb"):
   if os.path.isdir(path):
     xkb.xkb_context_include_path_append(context, path.encode())
-names = RuleNames(b"evdev", b"pc105", layout.encode(), b"", options.encode())
+parts = [part.rstrip(")").split("(") + [""] for part in layout.split(",")]
+names = RuleNames(b"evdev", b"pc105", ",".join(p[0] for p in parts).encode(), ",".join(p[1] for p in parts).encode(), options.encode())
 keymap = xkb.xkb_keymap_new_from_names(context, ctypes.byref(names), 0)
 if not keymap:
   sys.exit(f"keymap did not compile for {layout} with {options}")
@@ -97,6 +99,8 @@ out = []
 for step in keys:
   if step == "*lock":
     xkb.xkb_state_update_mask(state, 0, 0, bits["Lock"], 0, 0, 0)
+  elif step[0] == "@":
+    xkb.xkb_state_update_mask(state, 0, 0, 0, 0, 0, int(step[1:]) - 1)
   else:
     key = step[1:]
     if step[0] == "+":
@@ -126,6 +130,10 @@ assert_xkb "the Hyper key wins over Omarchy's compose option listed before it" \
   "Hyper_L $hyper none" us omarchy:shift_caps_compose,omarchy:caps_hyper +caps -caps
 assert_xkb "the Hyper key works with a second, non-Latin layout" \
   "Hyper_L $hyper none" us,ru omarchy:shift_caps_compose,grp:alts_toggle,omarchy:caps_hyper +caps -caps
+assert_xkb "the Hyper key works on every later layout, even one that sets Caps Lock itself" \
+  "none Hyper_L $hyper none none Hyper_L $hyper none none Hyper_L $hyper none none Shift_L Shift Multi_key Shift Shift none" \
+  "us,jp,de(neo),us(colemak)" omarchy:shift_caps_compose,grp:alts_toggle,omarchy:caps_hyper \
+  @2 +caps -caps @3 +caps -caps @4 +caps -caps @2 +shift +caps -caps -shift
 assert_xkb "the Hyper key works on a German layout, with AltGr held too" \
   "Hyper_L $hyper none ISO_Level3_Shift Mod5 Hyper_L $hyper+Mod5 Mod5 none" \
   de omarchy:shift_caps_compose,omarchy:caps_hyper +caps -caps +altgr +caps -caps -altgr
@@ -278,3 +286,4 @@ fi
 in_home "$ROOT/uninstall" >/dev/null
 [[ -f $home/.config/xkb/rules/evdev ]] || fail "uninstall leaves a rules file of the user's own alone"
 pass "a rules file of the user's own is never replaced or removed"
+
