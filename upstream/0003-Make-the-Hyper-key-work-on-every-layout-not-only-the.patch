@@ -1,0 +1,87 @@
+From c8bc7d9243699181d4769025ae7357544fc1f7ba Mon Sep 17 00:00:00 2001
+From: Oliver Wiemers <oliver@oliverwiemers.de>
+Date: Thu, 24 Dec 2026 14:41:09 +0100
+Subject: [PATCH 3/4] Make the Hyper key work on every layout, not only the
+ first
+
+An XKB option in the plain option section only reaches the first layout.
+Layouts that set Caps Lock themselves, like jp, de(neo) or us(colemak),
+kept their own Caps Lock in the second to fourth position. Apply the
+option to each position the way the system rules do for lv3:ralt_alt.
+
+Reported by balousen in the pull request.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ etc/xkb/rules/evdev           | 11 +++++++++++
+ test/shell.d/hyperkey-test.sh | 14 +++++++++++---
+ 2 files changed, 22 insertions(+), 3 deletions(-)
+
+diff --git a/etc/xkb/rules/evdev b/etc/xkb/rules/evdev
+index 82f881ac5..c4c52b97b 100644
+--- a/etc/xkb/rules/evdev
++++ b/etc/xkb/rules/evdev
+@@ -5,3 +5,14 @@
+ ! option = symbols
+   omarchy:shift_caps_compose = +omarchy(shift_caps_compose)
+   omarchy:caps_hyper = +omarchy(caps_hyper)
++
++// The option above only reaches the first layout. A later layout that sets
++// Caps Lock itself, like jp or de(neo), needs it applied to its own position.
++! layout[2] option = symbols
++  * omarchy:caps_hyper = +omarchy(caps_hyper):2
++
++! layout[3] option = symbols
++  * omarchy:caps_hyper = +omarchy(caps_hyper):3
++
++! layout[4] option = symbols
++  * omarchy:caps_hyper = +omarchy(caps_hyper):4
+diff --git a/test/shell.d/hyperkey-test.sh b/test/shell.d/hyperkey-test.sh
+index 2f5953640..562be6ec5 100755
+--- a/test/shell.d/hyperkey-test.sh
++++ b/test/shell.d/hyperkey-test.sh
+@@ -13,8 +13,9 @@ trap 'rm -rf "$scratch"' EXIT
+ 
+ # The keymap Hyprland builds from Omarchy's XKB data, driven through
+ # libxkbcommon itself: which modifiers Caps Lock holds, and what it types.
+-# Each step is +key (press) or -key (release), or *lock: Caps Lock locked the
+-# way Hyprland carries it over into a new keymap. Prints what each step leaves.
++# Each step is +key (press) or -key (release), *lock: Caps Lock locked the way
++# Hyprland carries it over into a new keymap, or @N: switch to layout N, which
++# may name a variant as in de(neo). Prints what each step leaves.
+ # With ROUNDTRIP=1 the keymap first goes through the text apps receive.
+ xkb_check() {
+   HOME="$scratch" OMARCHY_XKB="$ROOT/etc/xkb" python3 - "$@" <<'PY'
+@@ -51,7 +52,8 @@ class RuleNames(ctypes.Structure):
+ context = xkb.xkb_context_new(1 | 2)
+ xkb.xkb_context_include_path_append(context, os.environ["OMARCHY_XKB"].encode())
+ xkb.xkb_context_include_path_append_default(context)
+-names = RuleNames(b"evdev", b"pc105", layout.encode(), b"", options.encode())
++parts = [part.rstrip(")").split("(") + [""] for part in layout.split(",")]
++names = RuleNames(b"evdev", b"pc105", ",".join(p[0] for p in parts).encode(), ",".join(p[1] for p in parts).encode(), options.encode())
+ keymap = xkb.xkb_keymap_new_from_names(context, ctypes.byref(names), 0)
+ if not keymap:
+   sys.exit(f"keymap did not compile for {layout} with {options}")
+@@ -77,6 +79,8 @@ out = []
+ for step in keys:
+   if step == "*lock":
+     xkb.xkb_state_update_mask(state, 0, 0, bits["Lock"], 0, 0, 0)
++  elif step[0] == "@":
++    xkb.xkb_state_update_mask(state, 0, 0, 0, 0, 0, int(step[1:]) - 1)
+   else:
+     key = step[1:]
+     if step[0] == "+":
+@@ -107,6 +111,10 @@ assert_xkb "the Hyper key wins over the default compose option listed before it"
+   "Hyper_L $hyper none" us omarchy:shift_caps_compose,omarchy:caps_hyper +caps -caps
+ assert_xkb "the Hyper key works with a second, non-Latin layout" \
+   "Hyper_L $hyper none" us,ru omarchy:shift_caps_compose,grp:alts_toggle,omarchy:caps_hyper +caps -caps
++assert_xkb "the Hyper key works on every later layout, even one that sets Caps Lock itself" \
++  "none Hyper_L $hyper none none Hyper_L $hyper none none Hyper_L $hyper none none Shift_L Shift Multi_key Shift Shift none" \
++  "us,jp,de(neo),us(colemak)" omarchy:shift_caps_compose,grp:alts_toggle,omarchy:caps_hyper \
++  @2 +caps -caps @3 +caps -caps @4 +caps -caps @2 +shift +caps -caps -shift
+ assert_xkb "the Hyper key works on a German layout, with AltGr held too" \
+   "Hyper_L $hyper none ISO_Level3_Shift Mod5 Hyper_L $hyper+Mod5 Mod5 none" \
+   de omarchy:shift_caps_compose,omarchy:caps_hyper +caps -caps +altgr +caps -caps -altgr
+-- 
+2.56.1
+

@@ -1,7 +1,7 @@
 From b4cf8065eec9b1ebf5a2d73245f1dafbff509134 Mon Sep 17 00:00:00 2001
 From: Oliver Wiemers <oliver@oliverwiemers.de>
 Date: Mon, 21 Dec 2026 21:37:01 +0100
-Subject: [PATCH 2/2] Read the Hyper key notifications from the catalog in its
+Subject: [PATCH 2/4] Read the Hyper key notifications from the catalog in its
  test
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
