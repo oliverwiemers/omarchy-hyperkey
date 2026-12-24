@@ -287,3 +287,29 @@ in_home "$ROOT/uninstall" >/dev/null
 [[ -f $home/.config/xkb/rules/evdev ]] || fail "uninstall leaves a rules file of the user's own alone"
 pass "a rules file of the user's own is never replaced or removed"
 
+# Rules of the user's own below omarchy-hyperkey's part stay: in a file an
+# older install wrote, whose part was the first 7 lines, and in today's.
+rules_file="$home/.config/xkb/rules/evdev"
+own=$'\n// mine\n! option = symbols\n  mine:x = +mine(x)'
+{ head -n 7 "$ROOT/share/xkb/rules/evdev"; printf '%s\n' "$own"; } >"$rules_file"
+in_home "$ROOT/install" --no-enable >/dev/null
+expected="$(cat "$ROOT/share/xkb/rules/evdev")"$'\n'"$own"
+[[ $(cat "$rules_file") == "$expected" ]] || fail "install keeps rules of the user's own from an older install" "$(cat "$rules_file")"
+in_home "$ROOT/install" --no-enable >/dev/null
+[[ $(cat "$rules_file") == "$expected" ]] || fail "installing again keeps them once" "$(cat "$rules_file")"
+pass "install keeps rules of the user's own below its part, once"
+
+in_home "$ROOT/uninstall" >/dev/null
+[[ $(cat "$rules_file") == "! include %E/evdev"$'\n'"$own" ]] ||
+  fail "uninstall keeps rules of the user's own, with the include they need" "$(cat "$rules_file")"
+pass "uninstall keeps rules of the user's own, with the include they need"
+
+# A file of omarchy-hyperkey's that changed in a way neither can sort out.
+printf '// %s\n// changed by hand\n' "omarchy-hyperkey: the Hyper key for Omarchy" >"$rules_file"
+before=$(cat "$rules_file")
+if in_home "$ROOT/install" --no-enable >/dev/null 2>&1; then
+  fail "install refuses a rules file it can't sort out"
+fi
+in_home "$ROOT/uninstall" >/dev/null 2>&1
+[[ $(cat "$rules_file") == "$before" ]] || fail "uninstall leaves a rules file it can't sort out alone" "$(cat "$rules_file")"
+pass "a rules file neither can sort out is left as it is"

@@ -32,6 +32,7 @@ bin="$HOME/.local/bin"
 rules="$config_home/xkb/rules/evdev"
 symbols="$config_home/xkb/symbols/omarchy-hyperkey"
 marker="omarchy-hyperkey: the Hyper key for Omarchy"
+end_marker="// omarchy-hyperkey ends here."
 
 fail() {
   echo "omarchy-hyperkey: $*" >&2
@@ -56,15 +57,34 @@ if [[ -e $rules ]] && ! grep -qF "$marker" "$rules"; then
   fail "$rules exists and isn't omarchy-hyperkey's; add the option from share/xkb/rules/evdev to it by hand"
 fi
 
+# Rules of the user's own below omarchy-hyperkey's part stay. Before that part
+# had an end line, it was the first 7 lines.
+own_rules=""
+if [[ -e $rules ]]; then
+  end=$(grep -n -m1 -F "$end_marker" "$rules" | cut -d: -f1 || true)
+  if [[ -z $end ]]; then
+    [[ $(sed -n 7p "$rules") == "  omarchy:caps_hyper = +omarchy-hyperkey(caps_hyper)" ]] ||
+      fail "$rules has changes ./install can't tell apart from its own; move rules of your own out of it and run ./install again"
+    end=7
+  fi
+  own_rules=$(tail -n +"$((end + 1))" "$rules")
+fi
+
 mkdir -p "${rules%/*}" "${symbols%/*}" "$share/hypr" "$bin"
 
 # Omarchy's rules carry omarchy:shift_caps_compose and include the system's.
 # Without them, include the system's directly.
-if [[ -f /etc/xkb/rules/evdev ]]; then
-  cp "$here/share/xkb/rules/evdev" "$rules"
-else
-  sed 's|^! include %E/evdev$|! include %S/evdev|' "$here/share/xkb/rules/evdev" >"$rules"
-fi
+{
+  if [[ -f /etc/xkb/rules/evdev ]]; then
+    cat "$here/share/xkb/rules/evdev"
+  else
+    sed 's|^! include %E/evdev$|! include %S/evdev|' "$here/share/xkb/rules/evdev"
+  fi
+  if [[ -n $own_rules ]]; then
+    printf '%s\n' "$own_rules"
+  fi
+} >"$rules.new"
+mv "$rules.new" "$rules"
 cp "$here/share/xkb/symbols/omarchy-hyperkey" "$symbols"
 cp "$here/share/hypr/hyperkey.lua" "$share/hypr/hyperkey.lua"
 install -m 755 "$here/bin/omarchy-toggle-hyperkey" "$bin/omarchy-toggle-hyperkey"

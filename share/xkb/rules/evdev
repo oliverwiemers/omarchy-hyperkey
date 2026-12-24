@@ -16,3 +16,5 @@
 
 ! layout[4] option = symbols
   * omarchy:caps_hyper = +omarchy-hyperkey(caps_hyper):4
+
+// omarchy-hyperkey ends here. Rules of your own go below; ./install keeps them.

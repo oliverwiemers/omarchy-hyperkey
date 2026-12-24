@@ -33,6 +33,8 @@ This puts four files in your home directory and turns the Hyper key on. Nothing 
 
 To install without turning it on, run `./install --no-enable`. To remove everything again, run `./uninstall`.
 
+libxkbcommon reads only one `rules/evdev`, so XKB options of your own go into the same file, below its last line, `// omarchy-hyperkey ends here.` `./install` replaces only what is above that line. `./uninstall` removes only that part, and your rules stay behind with the `! include` line they need.
+
 ## Use
 
 ```bash
